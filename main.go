@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 type User struct {
@@ -72,9 +73,21 @@ func (ps *PaymentSystem) ProcessingTransactions(t Transaction) error {
 	return nil
 }
 
+// Воркер берёт транзакции из канала, пока канал не закроют
+func (ps *PaymentSystem) Worker(ch <-chan Transaction, wg *sync.WaitGroup) {
+	defer wg.Done()
+
+	for transaction := range ch {
+		err := ps.ProcessingTransactions(transaction)
+		if err != nil {
+			fmt.Println("Transaction error:", err)
+		}
+	}
+}
+
 func main() {
 	// Инициализируем систему
-	ps := PaymentSystem{
+	ps := &PaymentSystem{
 		Users: make(map[string]*User),
 	}
 
@@ -90,13 +103,27 @@ func main() {
 	ps.AddTransaction(Transaction{FromID: "1", ToID: "2", Amount: 200})
 	ps.AddTransaction(Transaction{FromID: "2", ToID: "1", Amount: 50})
 
-	// Обрабатываем транзакции по очереди
-	for _, transaction := range ps.TransactionQueue {
-		err := ps.ProcessingTransactions(transaction)
-		if err != nil {
-			fmt.Println("Transaction error:", err)
-		}
+	// Канал под все транзакции
+	ch := make(chan Transaction, len(ps.TransactionQueue))
+
+	var wg sync.WaitGroup
+
+	// Запускаем 3 воркера
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go ps.Worker(ch, &wg)
 	}
+
+	// Отправляем транзакции в канал
+	for _, transaction := range ps.TransactionQueue {
+		ch <- transaction
+	}
+
+	// Закрываем канал, чтобы воркеры вышли из цикла
+	close(ch)
+
+	// Ждём всех воркеров
+	wg.Wait()
 
 	fmt.Println("User 1 balance:", user1.Balance)
 	fmt.Println("User 2 balance:", user2.Balance)
