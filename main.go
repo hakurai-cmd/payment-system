@@ -25,21 +25,79 @@ func (u *User) Withdraw(amount float64) error {
 	return errors.New("insufficient funds")
 }
 
+type Transaction struct {
+	FromID string
+	ToID   string
+	Amount float64
+}
+
+type PaymentSystem struct {
+	Users            map[string]*User
+	TransactionQueue []Transaction
+}
+
+func (ps *PaymentSystem) AddUser(user *User) {
+	ps.Users[user.ID] = user
+}
+
+func (ps *PaymentSystem) AddTransaction(t Transaction) {
+	ps.TransactionQueue = append(ps.TransactionQueue, t)
+}
+
+func (ps *PaymentSystem) ProcessingTransactions(t Transaction) error {
+	// Находим отправителя
+	fromUser, ok := ps.Users[t.FromID]
+	if !ok {
+		return errors.New("sender not found")
+	}
+
+	// Находим получателя
+	toUser, ok := ps.Users[t.ToID]
+	if !ok {
+		return errors.New("receiver not found")
+	}
+
+	// Снимаем деньги у отправителя
+	err := fromUser.Withdraw(t.Amount)
+	if err != nil {
+		return err
+	}
+
+	// Зачисляем деньги получателю
+	err = toUser.Deposit(t.Amount)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
 func main() {
-	user := &User{ID: "1", Name: "Tima", Balance: 1000}
-
-	user.Deposit(200)
-	fmt.Println("Balance after deposit:", user.Balance)
-
-	err := user.Withdraw(300)
-	if err != nil {
-		fmt.Println("Withdraw error:", err)
+	// Инициализируем систему
+	ps := PaymentSystem{
+		Users: make(map[string]*User),
 	}
-	fmt.Println("Balance after withdraw:", user.Balance)
 
-	err = user.Withdraw(5000)
-	if err != nil {
-		fmt.Println("Withdraw error:", err)
+	// Создаём пользователей
+	user1 := &User{ID: "1", Name: "Tima", Balance: 1000}
+	user2 := &User{ID: "2", Name: "Alex", Balance: 500}
+
+	// Добавляем пользователей в систему
+	ps.AddUser(user1)
+	ps.AddUser(user2)
+
+	// Создаём транзакции
+	ps.AddTransaction(Transaction{FromID: "1", ToID: "2", Amount: 200})
+	ps.AddTransaction(Transaction{FromID: "2", ToID: "1", Amount: 50})
+
+	// Обрабатываем транзакции по очереди
+	for _, transaction := range ps.TransactionQueue {
+		err := ps.ProcessingTransactions(transaction)
+		if err != nil {
+			fmt.Println("Transaction error:", err)
+		}
 	}
-	fmt.Println("Balance:", user.Balance)
+
+	fmt.Println("User 1 balance:", user1.Balance)
+	fmt.Println("User 2 balance:", user2.Balance)
 }
